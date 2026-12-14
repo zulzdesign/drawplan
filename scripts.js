@@ -564,9 +564,14 @@ function worldToStructureLocal(pt, st) {
 }
 
 // Pointer & Wheel Events
+let pointerDownScreen = null;
 let pointerDownPos = null;
 let movedDuringPointer = false;
+const DRAG_SLOP_PX = 8; // Minimum finger travel (in screen pixels) before dragging starts
+let dragUnlocked = false;
 let tappedSameCornerIdx = null;
+
+
 canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const screenPt = getScreenPos(e);
@@ -597,6 +602,7 @@ canvas.addEventListener('pointerdown', (e) => {
     const screenPt = getScreenPos(e);
     const pos = screenToWorld(screenPt);
     pointerDownPos = pos;
+    pointerDownScreen = screenPt;
     movedDuringPointer = false;
     tappedSameCornerIdx = null;
     didSaveDragHistory = false;
@@ -811,6 +817,15 @@ canvas.addEventListener('pointermove', (e) => {
         return;
     }
     if (!dragState) return;
+
+    // Require intentional finger movement (8 screen px) before shifting any geometry
+    if (!dragUnlocked) {
+        const currScreen = getScreenPos(e);
+        if (pointerDownScreen && dist(currScreen, pointerDownScreen) < DRAG_SLOP_PX) {
+            return; // Still within tap tolerance — do not move yet
+        }
+        dragUnlocked = true;
+    }
     const n = vertices.length;
     if (dragState.type === 'corner') {
         const idx = dragState.idx;
@@ -1125,6 +1140,12 @@ function handlePointerEnd(e) {
     if (didSaveDragHistory && !movedDuringPointer) {
         HistoryManager.discardLast();
     }
+    if (didSaveDragHistory && !dragUnlocked) {
+        HistoryManager.discardLast();
+    }
+    dragUnlocked = false;
+    pointerDownScreen = null;
+
     tappedSameCornerIdx = null;
     dragState = null;
     activeGuides = { x: [], y: [] };
@@ -1331,8 +1352,23 @@ function addStructure(kind) {
 function openStructureSheet(id) {
     const st = structures.find(s => s.id === id);
     if (!st) return;
-    const isCircle = st.kind === 'circle';
 
+    // Clear all other active selections & close previous sheets
+    selectedWallIdx = null;
+    selectedOpeningId = null;
+    selectedCornerIdx = null;
+    selectedIwId = null;
+    selectedRadialId = null;
+    selectedAnnotationId = null;
+
+    document.getElementById('wallSheet')?.classList.remove('open');
+    document.getElementById('openingSheet')?.classList.remove('open');
+    document.getElementById('cornerSheet')?.classList.remove('open');
+    document.getElementById('internalWallSheet')?.classList.remove('open');
+    document.getElementById('radialSheet')?.classList.remove('open');
+    document.getElementById('annotationSheet')?.classList.remove('open');
+
+    const isCircle = st.kind === 'circle';
     document.getElementById('structureSheetTitle').textContent = isCircle ? 'Circular Column' : 'Column';
 
     const circleRow = document.getElementById('circleDimRow');
@@ -2482,7 +2518,7 @@ function render() {
             ctx.stroke();
             ctx.setLineDash([]);
         }
-        if (isSel) {
+        if (isSel && !op.locked) {
             ctx.fillStyle = '#2563eb';
             ctx.strokeStyle = '#ffffff';
             ctx.lineWidth = 2 / camZoom;
@@ -2494,9 +2530,11 @@ function render() {
             });
         }
         ctx.restore();
+
         if (isSel) {
             const badgePos = getOpeningPosLockBadgePos(op);
             drawOpeningPosLockBadge(badgePos.x, badgePos.y, Boolean(op.posLocked));
+
         }
     }
 
@@ -2737,7 +2775,6 @@ function render() {
         ctx.restore();
     }
 
-
     // Survey Annotations
     annotations.forEach((ann, index) => {
         const isSel = selectedAnnotationId === ann.id;
@@ -2786,10 +2823,6 @@ function render() {
         }
         ctx.restore();
     });
-
-    // Corner Nodes (Keep your existing Corner Nodes loop right below this!)
-
-
 
     // Corner Nodes
     for (let i = 0; i < n; i++) {
