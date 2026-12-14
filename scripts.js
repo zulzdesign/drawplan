@@ -54,15 +54,20 @@ let pinchCenterWorld = { x: 0, y: 0 };
 
 // canvas setup
 function resizeCanvas() {
-    width = window.innerWidth;
-    height = window.innerHeight;
+    const rect = canvas.getBoundingClientRect();
+    width = rect.width;
+    height = rect.height;
     dpr = window.devicePixelRatio || 1;
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     render();
 }
 window.addEventListener('resize', resizeCanvas);
+if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', resizeCanvas);
+}
+new ResizeObserver(resizeCanvas).observe(canvas);
 resizeCanvas();
 
 function screenToWorld(pt) {
@@ -75,8 +80,12 @@ function screenToWorld(pt) {
 // helper Pointer 
 function getScreenPos(e) {
     const rect = canvas.getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    return {
+        x: ((e.clientX - rect.left) / rect.width) * width,
+        y: ((e.clientY - rect.top) / rect.height) * height
+    };
 }
+
 function getPointerPos(e) {
     return screenToWorld(getScreenPos(e));
 }
